@@ -4,6 +4,8 @@ Leaderboard, Ranking & Matchmaking service for CloudFort games. Every resource
 lives under a game namespace, so one deployment serves many games and no game
 needs its own build.
 
+> **فارسی:** راهنمای فارسی در `README.fa.md` همین پوشه است.
+
 ## Reference
 
 The OpenAPI 3 document is compiled into the binary and served with an
@@ -157,6 +159,18 @@ curl -H "X-API-Key: $KEY" "http://localhost:8090/v1/games/piole/leaderboards"
 `AUTH_MODE=callum` resolves the key against the Callum MySQL `accounts` table
 instead, and the account name becomes the game namespace. `/health`, `/docs`
 and `/openapi.json` are served without a key.
+
+### Identifiers
+
+Game and player identifiers are validated at every boundary, including minting
+a token and the InfluxDB series written for stats:
+
+- `player_id`: `^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$` — up to 128 characters, and
+  never a dot, because the token format separates its fields with dots.
+- `game`: `^[a-z0-9][a-z0-9_-]{0,31}$`.
+
+The length cap is generous on purpose: games pass through platform identifiers
+they do not shape, and a Cafebazaar-bound uid, for example, is 83 characters.
 
 ### Player tokens
 
