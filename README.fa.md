@@ -29,9 +29,10 @@ UI با **Authorize** یک کلید بفرستید. تمام endpointهایی ک
 - **رنکینگ ELO**: با گزارش نتایج matchها بازمحاسبه می‌شود
 - **Tierها**: Bronze ← Silver ← Gold ← Platinum ← Diamond ← Master ← Grandmaster
 - **آمار بازیکن**: برد، باخت، streak، rank، percentile
-- **Matchmaking**: صف FIFO با پنجرهٔ ELO که حین انتظار بزرگ‌تر می‌شود
-- **تحلیل و آمار**: تاریخچهٔ matchها و آمار صف،اختیاری به InfluxDB
+- **Matchmaking**: صف FIFO با پنجرهٔ ELO که حین انتظار بزرگ‌تر می‌شود، پارتی‌هایی که به‌صورت یک واحد در صف می‌ایستند، و سقف زمانی انتظار را خودِ فراخوان تعیین می‌کند
+- **تحلیل و آمار**: تاریخچهٔ matchها و میانگین زمان انتظار صف از خود Redis خوانده می‌شود؛ نوشتن در InfluxDB اختیاری است
 - **پشتیبان Redis**: sorted set برای هم رنکینگ و هم صف‌ها
+- **مقیاس افقی**: حلقهٔ matcher روی یک lease ردیفی Redis اجرا می‌شود، پس چند instance هم‌زمان یک صف را جفت نمی‌کنند
 - **دو نوع credential**: کلید بازی برای سرورِ بازی، و توکن امضاشدهٔ per-player که کلاینت می‌تواند همراه داشته باشد بدون اینکه ability ریست کردن board یا جعل نتیجه را پیدا کند
 
 ## API
@@ -115,16 +116,78 @@ DELETE /v1/games/{game}/queues/{queueID}/leave?player_id=p1
 match در کدام board ثبت شود. پیش‌فرضش خودِ queue id است و آن board باید قبل
 از ورود اولین بازیکن وجود داشته باشد.
 
+ثبت دوبارهٔ یک صف جایش را با تعریف جدید پر می‌کند. یک instance که قبلاً دربارهٔ
+همان صف جواب داده، تعریفش را حداکثر هر ۳۰ ثانیه دوباره می‌خواند؛ پس یک تغییر
+حداکثر تا همان ۳۰ ثانیه طول می‌کشد به بقیه برسد. اما صفی که برای اولین بار ساخته
+شده همان لحظه از همه‌جا دیده می‌شود.
+
+`GET .../queues/{queueID}/stats` از روی همان matchهایی جواب می‌دهد که صف در یک
+ساعت گذشته بسته است، پس بدون هیچ تنظیم آنالیتیکسی هم کار می‌کند:
+
+```json
+{
+  "game": "piole",
+  "queue_id": "ranked-1v1",
+  "current_depth": 7,
+  "window": "1h0m0s",
+  "avg_wait_ms": 4120.5,
+  "max_wait_ms": 11300,
+  "matches_last_hour": 63
+}
+```
+
 ### Matchmaking
 
 ```bash
 POST /v1/games/{game}/queues/{queueID}/join
-{ "player_id": "p1", "username": "Ali", "max_wait_ms": 15000, "rating_range": 200 }
+{
+  "player_id": "p1",
+  "username": "Ali",
+  "max_wait_ms": 15000,
+  "rating_range": 200,
+  "party_id": "squ-42",
+  "party_size": 2
+}
 
 # هر ثانیه بپرسید تا status برابر "matched" شود، بعد match.code را به‌عنوان room id صدا استفاده کنید
 GET /v1/games/{game}/match-status?player_id=p1
 GET /v1/games/{game}/matches/{code}
 ```
+
+`party_id` بازیکن‌هایی را که باید با هم match شوند گروه می‌کند. صف منتظر عضو
+نرسده می‌ماند و پارتی ناقص را جفت نمی‌کند؛ match ساخته‌شده هم‌راستا با `players`
+فیلد `party_ids` را دارد — یک مقدار به ازای هر بازیکن — تا بازی‌ای تیم‌بندی
+دارد می‌تواند اعضای یک پارتی را در یک تیم بنشاند نه روبه‌روی هم.
+`party_size` تعداد عضوهایی است که بازی انتظارش را دارد، و همان چیزی است که
+ناقص‌بودن پارتی را معنادار می‌کند: یک `party_id` بدون `party_size` یعنی جست‌وجوی
+تکی. پارتی بزرگ‌تر
+از `max_players` همان لحظهٔ ورود رد می‌شود.
+
+`max_wait_ms` ددلاین خودِ بازیکن است: حداقل ۱ ثانیه، حداکثر ۳۰ دقیقه، و اگر
+اعلام نشود `default_wait_ms` صف. بعد از آن بازیکن دیگر قابل جفت‌شدن نیست و در
+اولین tick از صف بیرون افتاده می‌شود. `rating_range` نقطهٔ شروع پنجره است و سقفش
+`max_rating_range` صف است.
+
+status با مقدار `matched` تمام match را می‌آورد و کلاینت می‌تواند همان code را
+هم بخواند:
+
+```json
+{
+  "code": "M1a2b3c4d",
+  "game": "piole",
+  "queue_id": "ranked-1v1",
+  "players": ["p1", "p2"],
+  "party_ids": ["squ-42", "squ-42"],
+  "avg_rating": 1180,
+  "wait_ms": 4120,
+  "created_at": "2026-12-04T03:41:07Z",
+  "expires_at": "2026-12-04T03:42:07Z"
+}
+```
+
+`wait_ms` مدت واقعی انتظار طولانی‌ترین بازیکن است — همان عددی که به آمار بالا هم
+می‌رود. match code را فقط بازیکن‌های خودِ match و کلید بازی می‌توانند بخوانند،
+پس حدس زدنِ یک code به کسی جز بازیکنان چیزی لو نمی‌دهد.
 
 ## اجرای محلی
 
@@ -159,8 +222,8 @@ Callum اعتبارسنجی می‌شود و نام همان account تبدیل 
 
 ### قواعد شناسه‌ها (Identifiers)
 
-identifierها در همهٔ مرزها اعتبارسنجی می‌شوند (ساخت token، نوشتن series در
-InfluxDB و ...):
+identifierها در همهٔ مرزها اعتبارسنجی می‌شوند — چه آن‌جا که به کلید Redis تبدیل
+می‌شوند، چه آن‌جا که به tag و مقدار InfluxDB:
 
 - `player_id`: `^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$` — حداکثر ۱۲۸ کاراکتر و
   بدون نقطه، چون فرمت توکن فیلدهایش را با `.` جدا می‌کند.
@@ -217,7 +280,23 @@ TOP_TOKEN_SECRET=<openssl rand -hex 32>
 GOOS=linux GOARCH=amd64 go build -o dist/top .
 ```
 
+با `SIGINT` یا `SIGTERM` متوقفش کنید: requestهای در جریان تمام می‌شوند، workerها
+خاموش می‌شوند و lease صف به instance دیگری برگردانده می‌شود؛ لازم نیست مهلت
+انقضای آن بگذرد.
+
 TLS داخل فرایند نیست؛ HTTPS روی reverse proxy (مثلاً nginx) بسته می‌شود.
+
+برای کلاینت مرورگری، origin باید در لیست مجاز باشد — وگرنه یک build منتشرشده
+می‌تواند با کلیدِ دزدیده‌شدهٔ یک بازی به API بازی دیگری زنگ بزند:
+
+```env
+ALLOWED_ORIGINS=https://piole.cloudfort.ir,https://tanki.cloudfort.ir
+```
+
+تا این متغیر ست نشده باشد هر origin پذیرفته می‌شود (همان چیزی که یک build محلی
+می‌خواهد)؛ بعد از ست‌شدن فقط همان‌ها echo می‌شوند، `X-API-Key` به
+`Access-Control-Allow-Headers` اضافه می‌شود و پاسخ‌ها `Vary: Origin` می‌گیرند تا
+کش مشترک، پاسخ یک بازی را به بازی دیگری ندهد.
 
 ## معماری
 
@@ -228,20 +307,32 @@ top/
 │   ├── api/
 │   │   ├── handler.go        # REST API لیدربرد
 │   │   ├── match_handler.go  # endpointهای matchmaking
-│   │   ├── stats_handler.go  # endpointهای آنالیتیکس
+│   │   ├── stats_handler.go  # آمار صف، خوانده‌شده از Redis
 │   │   ├── docs.go           # سند OpenAPI جاسازی‌شده + Swagger UI
 │   │   ├── openapi.json      # خودِ مرجع
 │   │   ├── assets/           # docs.html + باندل vendored Swagger UI 5
 │   │   ├── auth.go           # نگاشت کلید به namespace بازی
 │   │   ├── playertoken.go    # ساخت و اعتبارسنجی توکن امضاشدهٔ بازیکن
 │   │   ├── callum_auth.go    # احراز هویت از MySQL سرویس Callum
-│   │   └── scope.go          # اعتبارسنجی شناسه‌ها + گارد tenant و scope
+│   │   ├── scope.go          # اعتبارسنجی شناسه‌ها + گارد tenant و scope
+│   │   ├── auth_test.go      # ماتریس دسترسی کلید/توکن
+│   │   ├── handler_test.go   # routeهای لیدربرد به‌صورت end-to-end
+│   │   └── match_handler_test.go # جریان join → match → stats
 │   ├── matcher/
-│   │   ├── matcher.go        # worker جفت‌کردن (tick ۵۰۰ms)
-│   │   └── cleanup.go        # worker انقضا و آمار صف (هر ۱۰s)
-│   ├── queue/queue.go        # عملیات صف روی Redis
-│   ├── stats/influx.go       # آنالیتیکس InfluxDB (Flux)
-│   ├── store/redis.go        # عملیات لیدربرد روی Redis
+│   │   ├── matcher.go        # جفت‌کردن، شامل گروه‌بندی پارتی
+│   │   ├── loop.go           # tick مشترک دو worker، پشت lease
+│   │   ├── queue_stats.go    # writer دوره‌ای آمار صف (هر ۱۰s)
+│   │   ├── matcher_test.go   # جفت‌کردن و گسترش پنجره
+│   │   └── loop_test.go      # تحویل lease بین instanceها
+│   ├── queue/
+│   │   ├── queue.go          # صف‌ها، matchها و تاریخچهٔ انتظار روی Redis
+│   │   ├── lease.go          # claim توزیع‌شدهٔ حلقهٔ matcher
+│   │   ├── queue_test.go     # ددلاین، پاك‌سازی، clamping، آمار پنجره
+│   │   └── lease_test.go     # claim، renew، تصاحب، release
+│   ├── stats/influx.go       # نوشتن در InfluxDB (اختیاری)
+│   ├── store/
+│   │   ├── redis.go          # عملیات لیدربرد روی Redis
+│   │   └── store_test.go     # نوع مقدارها، ratingها، فصل، انقضا
 │   ├── models/               # ساختارهای داده (Leaderboard/Match)
 │   └── ranking/elo.go        # محاسبهٔ ELO و tierها
 └── go.mod
@@ -249,24 +340,40 @@ top/
 
 ## لایهٔ داده
 
-| Store    | کاربرد                                          |
-|----------|--------------------------------------------------|
-| Redis    | لیدربردها، صف‌ها، وضعیت match، تاریخچهٔ matchها |
-| InfluxDB | روند rating، زمان‌بندی و میانگین انتظار صف      |
-| MySQL    | احراز هویت (مشترک با Callum) — فقط در AUTH_MODE=callum |
+| Store    | کاربرد                                                    |
+|----------|-----------------------------------------------------------|
+| Redis    | لیدربردها، صف‌ها، وضعیت match، تاریخچهٔ match، تاریخچهٔ انتظار، leaseها |
+| InfluxDB | mirror اختیاری آنالیتیکس: matchها، آمار صف، روند rating |
+| MySQL    | احراز هویت (مشترک با Callum) — فقط در AUTH_MODE=callum    |
+
+InfluxDB فقط نوشتنی و اختیاری است. همهٔ عددهایی که API گزارش می‌کند — از جمله
+میانگین زمان انتظار صف — از Redis خوانده می‌شود، همان‌جا که خودِ وضعیت زندگی
+می‌کند؛ پس یک deployment بدون آنالیتیکس هم به `/stats` صادقانه جواب می‌دهد.
 
 ## فرآیند Matchmaking
 
 بازیکن وارد صف می‌شود و matcher (هر ۵۰۰ میلی‌ثانیه) تلاش می‌کند match بسازد:
 
-1. **FIFO**: بازیکن‌ها به ترتیب زمان ورود مرتب‌اند
-2. **پنجرهٔ ELO**: از `default_rating_range` صف شروع می‌شود
-3. **گسترش**: پنجره هر ۵ ثانیه ۱۰٪ بزرگ‌تر می‌شود تا سقف `max_rating_range`
-4. **ساخت match**: بازیکن‌ها صف را ترک می‌کنند و یک match code می‌گیرند
-5. **Poll**: کلاینت `match-status` را می‌پرسد تا جواب `matched` بیاید
+1. **FIFO**: بازیکن‌ها به ترتیب زمان ورود مرتب‌اند، و یک پارتی روی جایگاه عضوی که اول وارد شده می‌ایستد
+2. **پارتی**: بازیکن‌های هم‌`party_id` یک واحدند؛ پارتی ناقص به‌جای match شدن صبر می‌کند
+3. **پنجرهٔ ELO**: یک پارتی با میانگین rating اعضایش جفت می‌شود و پنجره از `default_rating_range` شروع می‌شود
+4. **گسترش**: پنجره هر ۵ ثانیه ۱۰٪ بزرگ‌تر می‌شود تا سقف `max_rating_range`، بر پایهٔ انتظار طولانی‌ترین عضو
+5. **ددلاین**: بازیکنی که از `max_wait_ms` خودش رد شود دیگر قابل جفت‌شدن نیست و در tick بعد از صف حذف می‌شود
+6. **ساخت match**: بازیکن‌ها صف را ترک می‌کنند، جفت‌شدن با زمان انتظارش ثبت می‌شود، و یک match code می‌گیرند
+7. **Poll**: کلاینت `match-status` را می‌پرسد تا جواب `matched` بیاید
 
-یک entry صف ۵ دقیقه و یک match code ۶۰ ثانیه عمر دارد، پس جستجوی رهاشده
-خودش پاک می‌شود.
+هیچ چیزی پشتش باز نمی‌ماند: یک entry صف یک دقیقه بعد از همان waitی که گرفته منقضی
+می‌شود (حداقل دو دقیقه)، یک match code ۶۰ ثانیه عمر دارد، صفی که کسی واردش نشود یک
+ساعت بعد از آخرین نوشتن پاک می‌شود، و تاریخچهٔ انتظار یک صف بی‌استفاده بعد از دو
+ساعت می‌رود.
+
+### چند instance هم‌زمان
+
+همهٔ instanceها می‌توانند کل API را سرو کنند و همه هم matcher را روشن داشته باشند:
+هر حلقه قبل از جفت‌کردن یک lease کوتاه Redis را claim می‌کند، هر tick آن را renew
+می‌کند، و در shutdown تمیز به دیگری تحویلش می‌دهد. instanceای که lease را نگیرد
+فقط tick را رد می‌کند، پس هیچ‌وقت یک صف دو بار جفت نمی‌شود؛ و اگر یک instance
+بمیرد، دیگر lease را تمدید نمی‌کند و خودش منقضی می‌شود.
 
 ## مدل اعتماد (Trust Model)
 
@@ -294,6 +401,18 @@ top/
 go test ./...
 ```
 
-پوشش تستی شامل `internal/api/auth_test.go` (ماتریس دسترسی کلید/توکن، از جمله
-تست رگرسیون شناسهٔ پلتفرمی بلند)، `internal/matcher/matcher_test.go` و
-`internal/ranking/elo_test.go`.
+مجموعهٔ تست روی یک Redis درون‌فرایندی (miniredis) اجرا می‌شود، پس به سرور و به هیچ
+تنظیمی نیاز ندارد. پوشش:
+
+- `internal/store/store_test.go` — پنج نوع مقدار، اعمال match (تک‌نفره، تیمی،
+  مساوی)، tier، صفحه‌بندی، تاریخچه، ریست فصل، TTL و جداسازی بازی‌ها
+- `internal/queue/queue_test.go` — ثبت و کش queue، موقعیت FIFO، clamping،
+  پاک‌شدن عضوهای ghost و منقضی‌شده، آمار پنجره
+- `internal/queue/lease_test.go` — claim، hold توسط دیگری، renew، تصاحب بعد از
+  انقضا، release فقط توسط صاحب lease
+- `internal/matcher/matcher_test.go` — گسترش پنجره و گروه‌بندی پارتی
+- `internal/matcher/loop_test.go` — تحویل lease بین دو instance
+- `internal/api/auth_test.go` و `internal/api/handler_test.go` و
+  `internal/api/match_handler_test.go` — مسیرها با credential و scope واقعی،
+  از جمله رگرسیون شناسهٔ پلتفرمی بلند
+- `internal/ranking/elo_test.go` — ریاضیات ELO و tierها
