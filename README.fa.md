@@ -78,7 +78,14 @@ await top.SubmitMatchAsync("ranked", new[] { "ali", "sara" }, draw: true);
 <div dir="ltr">
 
 ```csharp
-if (await top.JoinQueueAsync("duel", playerId) == null) return;
+var join = new TopCall();
+if (await top.JoinQueueAsync("duel", playerId, call: join) == null)
+{
+    // Without a clear refusal (4xx) the join may have gone through, so take it back.
+    bool refused = join.StatusCode >= 400 && join.StatusCode < 500;
+    if (!refused) await top.LeaveQueueAsync("duel", playerId);
+    return;
+}
 
 int idlePolls = 0;
 while (true)
