@@ -274,8 +274,9 @@ namespace Cloudfort.Top
         /// <summary>
         /// Poll the player's matchmaking state. The service replies with the
         /// queue the player actually waits in, so no queue id is needed here. The
-        /// match is null unless the status is "matched"; "idle" after a join means
-        /// the search is over.
+        /// match is null unless the status is "matched"; "idle" twice in a
+        /// row after a join means the search is over; a single one can fall in the
+        /// moment a match is being made.
         /// </summary>
         public async Task<TopMatchStatus> GetMatchStatusAsync(string playerId, TopCall call = null)
         {

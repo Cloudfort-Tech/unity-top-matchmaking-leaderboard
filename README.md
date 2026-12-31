@@ -72,6 +72,7 @@ await top.SubmitMatchAsync("ranked", new[] { "ali", "sara" }, draw: true);
 ```csharp
 if (await top.JoinQueueAsync("duel", playerId) == null) return;
 
+int idlePolls = 0;
 while (true)
 {
     TopMatchStatus status = await top.GetMatchStatusAsync(playerId);
@@ -80,7 +81,9 @@ while (true)
         EnterRoom(status.match.code); // the same code for every player
         break;
     }
-    if (status?.status == "idle") break; // the search ended without a match
+    // One idle answer can fall in the moment a match is being made, so end on two.
+    idlePolls = status?.status == "idle" ? idlePolls + 1 : 0;
+    if (idlePolls == 2) break; // the search ended without a match
     await Task.Delay(1500);
 }
 ```
