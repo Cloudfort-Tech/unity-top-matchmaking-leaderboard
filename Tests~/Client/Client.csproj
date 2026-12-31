@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Runs the client against a local HTTP server, with small stand-ins for the
+       Unity calls that only exist inside the engine. Start them with "dotnet run" in this folder. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <NoWarn>$(NoWarn);SYSLIB0041;SYSLIB0060</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Runtime/*.cs" />
+    <Compile Include="Stubs/*.cs" />
+    <Compile Include="Program.cs" />
+  </ItemGroup>
+</Project>

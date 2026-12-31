@@ -1,0 +1,16 @@
+{
+  "name": "com.cloudfort.top",
+  "version": "0.0.3",
+  "displayName": "Cloudfort Top",
+  "description": "Leaderboards, ratings and matchmaking for Unity games on the Cloudfort Top service.",
+  "unity": "2021.3",
+  "author": {
+    "name": "CloudFort Tech",
+    "url": "https://top.cloudfort.ir"
+  },
+  "documentationUrl": "https://top.cloudfort.ir/docs",
+  "dependencies": {
+    "com.unity.modules.jsonserialize": "1.0.0",
+    "com.unity.modules.unitywebrequest": "1.0.0"
+  }
+}
