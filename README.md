@@ -10,9 +10,8 @@ Unity 2021.3 or newer. HTTP reference: <https://top.cloudfort.ir/docs>
 
 ## Install
 
-**Package file.** Download `Top-0.0.3.unitypackage` from
-[Releases](https://github.com/cloudfort-tech/unity-top-matchmaking-leaderboard/releases)
-and open it with *Assets > Import Package > Custom Package*. The files land in
+**Package file.** Download [`Top-0.0.3.unitypackage`](Top-0.0.3.unitypackage) from this
+repository and open it with *Assets > Import Package > Custom Package*. The files land in
 `Assets/Top`, and an import over version 0.0.2 updates them in place.
 
 **Package Manager.** Choose *Add package from git URL* and paste:

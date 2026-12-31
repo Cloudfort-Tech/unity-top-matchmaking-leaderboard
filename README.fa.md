@@ -10,9 +10,8 @@
 
 ## نصب
 
-**با فایل پکیج:** فایل `Top-0.0.3.unitypackage` را از
-[Releases](https://github.com/cloudfort-tech/unity-top-matchmaking-leaderboard/releases)
-بگیرید و از مسیر *Assets > Import Package > Custom Package* باز کنید. فایل‌ها در
+**با فایل پکیج:** فایل [`Top-0.0.3.unitypackage`](Top-0.0.3.unitypackage) را از همین
+مخزن بگیرید و از مسیر *Assets > Import Package > Custom Package* باز کنید. فایل‌ها در
 `Assets/Top` قرار می‌گیرند. اگر نسخه‌ی 0.0.2 را دارید، همان فایل‌ها به‌روز می‌شوند.
 
 **با Package Manager:** گزینه‌ی *Add package from git URL* را بزنید و این آدرس را وارد کنید:
